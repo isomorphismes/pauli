@@ -3,7 +3,7 @@ name: hydrogen checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [pauli]
 
 jobs:
   hydrogen:

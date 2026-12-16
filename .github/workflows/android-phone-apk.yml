@@ -3,7 +3,7 @@ name: Android phone APK
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [pauli]
   workflow_dispatch:
 
 permissions:
