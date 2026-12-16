@@ -41,7 +41,7 @@ a CI fallback.
 
 ## Current status
 
-The Android shell and the checked hydrogen renderer are connected. The default native build renders a 2pₓ real-basis hydrogen state immediately, rotates sample coordinates on drag, and cycles four representative s, p, d, and f states on tap. The field amplitude and density use the generated F64 evaluator; the bounded 128 × 128 CPU volume pass retains Float32 coordinates and color accumulation. GLES uploads the packed RGB frame, keeping Android lifecycle/input code separate behind `pauli_renderer.h`. See [the renderer call-map and build-input contract](native/README.md) for quantum numbers, real-basis definitions and numerical checks.
+The Android shell and the checked hydrogen renderer are connected. The default native build renders a 2pₓ real-basis hydrogen state immediately, rotates sample coordinates on drag, and cycles four representative s, p, d, and f states on tap. The interactive 128 × 128 CPU pass uses checked Cartesian factors and cached radial weights. The host tests compare signed amplitude, density and RGB with the generated F64 evaluator. GLES uploads the packed RGB frame, keeping Android lifecycle/input code separate behind `pauli_renderer.h`. See [the renderer call-map and build-input contract](native/README.md) for quantum numbers, real-basis definitions and numerical checks.
 
 `pauli_renderer_smoke.c` remains available as a packaging/input probe, but it is no longer the default application renderer.
 
@@ -141,7 +141,7 @@ JAX can be useful off-device for experiments or numerical cross-checks. It is no
 
 Dragging the orbital must **not** trigger symbolic recomputation and should not trigger shader recompilation.
 
-The runtime should keep one orientation value and change that value on touch input.
+The virtual trackball stores one unit quaternion and composes each gesture in screen coordinates.
 
 For a renderer that samples an orbital field, rotation can normally be expressed by transforming the sample position (or camera/state frame) before evaluating the fixed field. The orbital data remain unchanged.
 
@@ -150,8 +150,9 @@ So the hot path is roughly:
 ```text
 finger move
   -> update orientation
-  -> update a few uniforms
-  -> draw
+  -> rotate rays into the orbital frame
+  -> evaluate signed polynomials using cached radial weights
+  -> upload the RGB texture and draw
 ```
 
 No allocation-heavy object graph, no JNI call per pixel, no special-function regeneration.
@@ -164,7 +165,7 @@ The Android shell guarantees:
 
 - a current EGL context when renderer functions that require GLES are called;
 - current framebuffer dimensions;
-- normalized drag deltas;
+- touch positions in window pixels;
 - event-driven redraw requests;
 - clean stop/start across window loss and recreation.
 

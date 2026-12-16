@@ -37,13 +37,14 @@ runs:
         subprocess.run(["docker", "pull", image], check=True)
         docker = ["docker", "run", "--rm", "-e", "PYTHONHASHSEED=0", "-v", f"{root}:/work:ro",
                   "-w", "/work", image, "sage", "-python"]
-        for script, name in [
+        for script, name, *arguments in [
             ("export_polar_f64.py", "hydrogen_spdf_f64.h"),
             ("export_polar_f64_receipts.py", "polar_f64_receipts.tsv"),
             ("export_viewer_receipts.py", "viewer_receipts.tsv"),
+            ("export_viewer_receipts.py", "hydrogen_viewer.h", "--header"),
         ]:
-            first = subprocess.check_output(docker + [f"{source}/{script}"])
-            second = subprocess.check_output(docker + [f"{source}/{script}"])
+            first = subprocess.check_output(docker + [f"{source}/{script}", *arguments])
+            second = subprocess.check_output(docker + [f"{source}/{script}", *arguments])
             if first != second:
                 import difflib
                 print("".join(difflib.unified_diff(first.decode().splitlines(True),
@@ -60,12 +61,18 @@ runs:
         subprocess.run([str(output / "check_polar_f64_runtime"),
                         str(output / "polar_f64_receipts.tsv")], check=True)
         application_sources = ["check_hydrogen_renderer.c", "pauli_orbital.c",
-            "pauli_volume_image.c", "pauli_color.c", "pauli_renderer_orbitals.c"]
-        subprocess.run(flags + [f"android/native/{name}" for name in application_sources]
+            "pauli_volume_image.c", "pauli_color.c", "pauli_renderer_orbitals.c",
+            "check_trackball.c", "check_volume.c", "pauli_cached_volume.c",
+            "pauli_trackball.c", "pauli_touch.c"]
+        subprocess.run(flags + ["-DPAULI_CHECK_VOLUME"] + [f"android/native/{name}" for name in application_sources]
                        + ["-lm", "-o", str(output / "check_hydrogen_renderer")], check=True)
         subprocess.run([str(output / "check_hydrogen_renderer"),
                         str(output / "polar_f64_receipts.tsv"),
                         str(output / "viewer_receipts.tsv")], check=True)
+        (output / "headers.sha256").write_text("".join(
+            f"{hashlib.sha256((output / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in ["hydrogen_spdf_f64.h", "hydrogen_viewer.h"]
+        ))
         files = sorted(Path(source).rglob("*.py"))
         (output / "sources.sha256").write_text("".join(
             f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path}\n" for path in files

@@ -71,6 +71,9 @@ run_sage_python "$sage_directory/export_polar_f64_receipts.py" \
 run_sage_python "$sage_directory/export_viewer_receipts.py" \
     > "$temporary_directory/viewer_receipts.tsv"
 
+run_sage_python "$sage_directory/export_viewer_receipts.py" --header \
+    > "$temporary_directory/hydrogen_viewer.h"
+
 if grep -Eq \
     '(hypot|atan2|\.real|\.imaginary)' \
     "$temporary_directory/hydrogen_spdf_f64.h"
@@ -107,8 +110,10 @@ fi
     "$temporary_directory/polar_f64_receipts.tsv"
 
 "$ICK" -fno-link-libatomic -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
-    -I "$temporary_directory" -I android/native \
-    android/native/check_hydrogen_renderer.c \
+    -DPAULI_CHECK_VOLUME -I "$temporary_directory" -I android/native \
+    android/native/check_hydrogen_renderer.c android/native/check_volume.c \
+    android/native/check_trackball.c android/native/pauli_trackball.c \
+    android/native/pauli_touch.c android/native/pauli_cached_volume.c \
     android/native/pauli_orbital.c android/native/pauli_volume_image.c \
     android/native/pauli_color.c android/native/pauli_renderer_orbitals.c \
     -lm -o "$temporary_directory/check_hydrogen_renderer"

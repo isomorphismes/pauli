@@ -11,19 +11,26 @@ fi
 renderer_sources=("$@")
 generated_directory=${PAULI_GENERATED_DIRECTORY:-"$repo_root/build/generated"}
 if ((${#renderer_sources[@]} == 0)); then
-    [[ -s "$generated_directory/hydrogen_spdf_f64.h" ]] || {
+    [[ -s "$generated_directory/hydrogen_spdf_f64.h" && -s "$generated_directory/hydrogen_viewer.h" ]] || {
         echo 'missing checked hydrogen build input; run the declared hydrogen-f64 generation stage' >&2
         exit 1
     }
     (cd "$repo_root" && sha256sum --check "$generated_directory/sources.sha256")
+    (cd "$generated_directory" && sha256sum --check headers.sha256)
     renderer_sources=(
         "$repo_root/android/native/pauli_renderer_orbitals.c"
         "$repo_root/android/native/pauli_orbital.c"
         "$repo_root/android/native/pauli_color.c"
         "$repo_root/android/native/pauli_volume_image.c"
+        "$repo_root/android/native/pauli_cached_volume.c"
         "$repo_root/android/native/pauli_gles_image.c"
     )
 fi
+
+renderer_sources+=(
+    "$repo_root/android/native/pauli_touch.c"
+    "$repo_root/android/native/pauli_trackball.c"
+)
 
 abi=${ANDROID_ABI:-armeabi-v7a}
 api=${ANDROID_API:-21}

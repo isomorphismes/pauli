@@ -1,6 +1,8 @@
 #ifndef PAULI_RENDERER_H
 #define PAULI_RENDERER_H
 
+#include "pauli_trackball.h"
+
 /*
  * Android owns EGL and calls this interface only while its EGL context is
  * current. The renderer owns all Pauli-specific graphics and orbital state.
@@ -16,11 +18,13 @@ int pauli_renderer_start(int width, int height, int gles_major);
 
 void pauli_renderer_resize(int width, int height);
 
-/*
- * Normalized screen drag. A full short-screen dimension is approximately one
- * unit. The renderer decides the exact rotation representation.
- */
-void pauli_renderer_drag(float delta_x, float delta_y);
+/* Press in window pixels. Only PAULI_TAP advances the catalogue on release. */
+void pauli_renderer_touch_begin(float x, float y, int width, int height);
+enum pauli_touch_result pauli_renderer_touch_move(float x, float y);
+enum pauli_touch_result pauli_renderer_touch_end(float x, float y);
+void pauli_renderer_touch_cancel(void);
+struct pauli_orientation pauli_view_orientation(void);
+void pauli_renderer_view_changed(void);
 
 /* Minimal viewer gesture: move through a built-in s/p/d/f demonstration set. */
 void pauli_renderer_cycle_orbital(void);

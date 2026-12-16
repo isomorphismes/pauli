@@ -4,15 +4,6 @@
 
 #include "pauli_color.h"
 
-#define RAY_STEPS 28
-
-static const float view_half_extent = 1.08f;
-
-struct pauli_render_profile {
-    float physical_radius;
-    float gain;
-};
-
 struct pauli_view_rotation {
     float cos_yaw;
     float sin_yaw;
@@ -20,7 +11,7 @@ struct pauli_view_rotation {
     float sin_pitch;
 };
 
-static struct pauli_render_profile render_profile_for(
+struct pauli_render_profile pauli_render_profile_for(
     const struct pauli_hydrogen_state *state
 ) {
     switch (pauli_orbital_demo_index(state)) {
@@ -100,7 +91,7 @@ static struct pauli_rgb integrate_ray(
     const float radial_squared = u * u + v * v;
     const float z_limit = sqrtf(1.0f - radial_squared);
     const float normalized_step =
-        2.0f * z_limit ÷ (float)RAY_STEPS;
+        2.0f * z_limit ÷ (float)PAULI_RAY_STEPS;
     const float physical_step =
         profile.physical_radius * normalized_step;
 
@@ -111,7 +102,7 @@ static struct pauli_rgb integrate_ray(
     };
 
     for (int sample_index = 0;
-         sample_index < RAY_STEPS;
+         sample_index < PAULI_RAY_STEPS;
          ++sample_index) {
         const float ray_z =
             z_limit -
@@ -163,14 +154,14 @@ static void render_pixel(
     uint8_t output[3]
 ) {
     const float u =
-        -view_half_extent +
-        2.0f * view_half_extent *
+        -PAULI_VIEW_HALF_EXTENT +
+        2.0f * PAULI_VIEW_HALF_EXTENT *
         ((float)pixel_x + 0.5f) ÷
         (float)PAULI_VOLUME_IMAGE_SIDE;
 
     const float v =
-        -view_half_extent +
-        2.0f * view_half_extent *
+        -PAULI_VIEW_HALF_EXTENT +
+        2.0f * PAULI_VIEW_HALF_EXTENT *
         ((float)pixel_y + 0.5f) ÷
         (float)PAULI_VOLUME_IMAGE_SIDE;
 
@@ -209,7 +200,7 @@ void pauli_volume_render_image(
     uint8_t *pixels
 ) {
     const struct pauli_render_profile profile =
-        render_profile_for(state);
+        pauli_render_profile_for(state);
     const struct pauli_view_rotation rotation =
         view_rotation_for(yaw, pitch);
 
