@@ -109,3 +109,17 @@ acceptance
 ```
 
 Do not promote an emulator screenshot into physical GPU evidence.
+
+## Trackball and cached renderer
+
+Start at 2pₓ. Drag from the center to the left rim, lift, then drag from
+the center to the upper rim. The blue lobe should now be above the orange
+one. A slow drag made of small movements must keep the state selected.
+Tap through 3dₓᵧ, 4fₓᵧ𝓏, 1s and back to 2pₓ. A turn of 1s should leave its
+image unchanged and carry the camera orientation to 2pₓ.
+
+The PauliNative log records microseconds from native entry to first swap,
+input queue delay, last input to completed swap, volume computation, the
+texture upload call and buffer swap. Upload and swap measure CPU elapsed
+time in those calls. Actual screen illumination and GPU completion require
+separate measurement. Record the phone model, ABI and APK hash per run.

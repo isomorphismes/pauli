@@ -24,8 +24,12 @@ adb shell am start -S -W -n "$component"
 timeout 20 sh -c 'until adb logcat -d | grep -Fq "PauliNative: EGL surface ready:"; do sleep 1; done'
 timeout 20 sh -c 'until adb logcat -d | grep -Fq "PauliNative: frame presented"; do sleep 1; done'
 
-adb shell input swipe 250 600 700 600 500
+# On the medium phone, turn 2p_x toward the camera and then upward.
+adb shell input swipe 540 1200 40 1200 500
 timeout 30 sh -c 'until adb logcat -d | grep -Fq "PauliNative: drag:"; do sleep 1; done'
+
+adb shell input swipe 540 1200 540 700 500
+timeout 30 sh -c 'until adb logcat -d | grep -Fq "PauliNative: input_queue_us="; do sleep 1; done'
 
 # Require four observed cycles, including wrap back to the first state.
 # A fixed sleep can read the log before queued input reaches a busy viewer.
@@ -36,6 +40,7 @@ while [ "$expected_taps" -le 4 ]; do
   expected_taps=$((expected_taps + 1))
 done
 
+timeout 30 sh -c 'until adb logcat -d | grep -Fq "PauliNative: state=2p_x volume_us="; do sleep 1; done'
 adb logcat -d > "$log"
 adb exec-out screencap -p > build/android/emulator.png
 
@@ -49,4 +54,9 @@ grep -Fq 'PauliNative: frame presented' "$log"
 grep -Fq 'PauliNative: drag:' "$log"
 grep -Fq 'PauliNative: tap: cycle orbital' "$log"
 
+grep -Fq 'PauliNative: native_entry_to_first_swap_us=' "$log"
+for state in 2p_x 3d_xy 4f_xyz 1s; do
+  grep -Fq "PauliNative: state=$state volume_us=" "$log"
+done
+test "$(grep -Fc 'PauliNative: tap: cycle orbital' "$log")" -eq 4
 ! grep -Eiq 'FATAL EXCEPTION|UnsatisfiedLinkError|VerifyError|ClassNotFoundException' "$log"

@@ -7,15 +7,11 @@
 
 #include <GLES2/gl2.h>
 
-#include <math.h>
-
 #include "pauli_renderer.h"
 
 static int current_width = 1;
 static int current_height = 1;
 static int current_family = 0;
-static float yaw = 0.0f;
-static float pitch = 0.0f;
 
 int pauli_renderer_start(int width, int height, int gles_major) {
     if (gles_major < 2) {
@@ -34,9 +30,8 @@ void pauli_renderer_resize(int width, int height) {
     glViewport(0, 0, current_width, current_height);
 }
 
-void pauli_renderer_drag(float delta_x, float delta_y) {
-    yaw += delta_x;
-    pitch += delta_y;
+void pauli_renderer_view_changed(void) {
+    /* The smoke path reads the current orientation directly at draw time. */
 }
 
 void pauli_renderer_cycle_orbital(void) {
@@ -45,8 +40,8 @@ void pauli_renderer_cycle_orbital(void) {
 
 void pauli_renderer_draw(void) {
     const float family = (float)current_family ÷ 3.0f;
-    const float motion =
-        0.08f * (sinf(yaw * 5.0f) + cosf(pitch * 5.0f));
+    const struct pauli_orientation view = pauli_view_orientation();
+    const float motion = 0.04f * (view.x + view.y + view.z);
 
     glClearColor(
         0.05f + family * 0.08f,

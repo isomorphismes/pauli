@@ -5,12 +5,12 @@
 #include <android/native_window.h>
 #include <android_native_app_glue.h>
 
-#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "pauli_renderer.h"
+#include "pauli_timing.h"
 
 #define PAULI_LOG_TAG "PauliNative"
 #define PAULI_LOG(...) __android_log_print(ANDROID_LOG_INFO, PAULI_LOG_TAG, __VA_ARGS__)
@@ -28,15 +28,14 @@ struct pauli_android_state {
 
     bool renderer_started;
     bool redraw;
-    bool touching;
-    bool moved;
-
-    float previous_x;
-    float previous_y;
+    int64_t native_entry_ns;
+    int64_t latest_input_ns;
+    int64_t input_received_ns;
 };
 
 static void pauli_stop_surface(struct pauli_android_state *state) {
     if (state->renderer_started) {
+        pauli_renderer_touch_cancel();
         pauli_renderer_stop();
         state->renderer_started = false;
     }
@@ -66,6 +65,7 @@ static void pauli_stop_surface(struct pauli_android_state *state) {
     state->width = 0;
     state->height = 0;
     state->redraw = false;
+    state->latest_input_ns = 0;
 }
 
 static bool pauli_choose_config(
@@ -211,6 +211,9 @@ static void pauli_resize(struct pauli_android_state *state) {
     eglQuerySurface(state->display, state->surface, EGL_HEIGHT, &height);
 
     if (width > 0 && height > 0) {
+        if (width != state->width || height != state->height) {
+            pauli_renderer_touch_cancel();
+        }
         state->width = width;
         state->height = height;
         pauli_renderer_resize(width, height);
@@ -240,83 +243,109 @@ static void pauli_handle_command(struct android_app *app, int32_t command) {
             state->redraw = true;
             break;
 
+        case APP_CMD_LOST_FOCUS:
+        case APP_CMD_PAUSE:
+            pauli_renderer_touch_cancel();
+            break;
+
         default:
             break;
     }
 }
 
-static int32_t pauli_handle_input(
-    struct android_app *app,
-    AInputEvent *event
-) {
-    struct pauli_android_state *state =
-        (struct pauli_android_state *)app->userData;
+static void apply_touch_result(struct pauli_android_state *state,
+                               enum pauli_touch_result result) {
+    if (result == PAULI_IDLE) return;
+    if (result == PAULI_TAP) {
+        pauli_renderer_cycle_orbital();
+        PAULI_LOG("tap: cycle orbital");
+    } else {
+        PAULI_LOG("drag: rotate");
+    }
+    state->redraw = true;
+}
 
-    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) {
+static enum pauli_touch_result move_finger(AInputEvent *event, float x, float y) {
+    /* A batched move can leave the tap region and return before delivery. */
+    bool rotated = false;
+    const size_t count = AMotionEvent_getHistorySize(event);
+    for (size_t index = 0; index < count; ++index) {
+        const float previous_x = AMotionEvent_getHistoricalX(event, 0, index);
+        const float previous_y = AMotionEvent_getHistoricalY(event, 0, index);
+        if (pauli_renderer_touch_move(previous_x, previous_y) == PAULI_DRAG) {
+            rotated = true;
+        }
+    }
+    const enum pauli_touch_result latest = pauli_renderer_touch_move(x, y);
+    return rotated ? PAULI_DRAG : latest;
+}
+
+static int32_t pauli_handle_input(struct android_app *app, AInputEvent *event) {
+    struct pauli_android_state *state = (struct pauli_android_state *)app->userData;
+    if (!state->renderer_started || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION) {
         return 0;
     }
 
-    const int32_t action =
-        AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+    const int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
+    if (action == AMOTION_EVENT_ACTION_CANCEL || AMotionEvent_getPointerCount(event) != 1) {
+        pauli_renderer_touch_cancel();
+        return 1;
+    }
+
+    const int64_t received = pauli_now_ns();
     const float x = AMotionEvent_getX(event, 0);
     const float y = AMotionEvent_getY(event, 0);
-
-    if (action == AMOTION_EVENT_ACTION_DOWN) {
-        state->touching = true;
-        state->moved = false;
-        state->previous_x = x;
-        state->previous_y = y;
-        return 1;
+    enum pauli_touch_result result;
+    switch (action) {
+        case AMOTION_EVENT_ACTION_DOWN:
+            pauli_renderer_touch_begin(x, y, state->width, state->height);
+            return 1;
+        case AMOTION_EVENT_ACTION_MOVE:
+            result = move_finger(event, x, y);
+            break;
+        case AMOTION_EVENT_ACTION_UP:
+            result = pauli_renderer_touch_end(x, y);
+            break;
+        default:
+            return 0;
     }
-
-    if (action == AMOTION_EVENT_ACTION_MOVE && state->touching) {
-        const int short_side_pixels =
-            state->width > 0 && state->height > 0
-                ? (state->width < state->height
-                    ? state->width
-                    : state->height)
-                : 1;
-
-        const float short_side = (float)short_side_pixels;
-        const float delta_x = (x - state->previous_x) ÷ short_side;
-        const float delta_y = (y - state->previous_y) ÷ short_side;
-
-        if (fabsf(delta_x) + fabsf(delta_y) > 0.001f) {
-            state->moved = true;
-            pauli_renderer_drag(delta_x, delta_y);
-            PAULI_LOG("drag: %.6f %.6f", delta_x, delta_y);
-            state->redraw = true;
-        }
-
-        state->previous_x = x;
-        state->previous_y = y;
-        return 1;
+    if (result != PAULI_IDLE) {
+        state->latest_input_ns = AMotionEvent_getEventTime(event);
+        state->input_received_ns = received;
+        apply_touch_result(state, result);
     }
+    return 1;
+}
 
-    if ((action == AMOTION_EVENT_ACTION_UP
-         || action == AMOTION_EVENT_ACTION_CANCEL)
-        && state->touching) {
-        if (action == AMOTION_EVENT_ACTION_UP && !state->moved) {
-            pauli_renderer_cycle_orbital();
-            PAULI_LOG("tap: cycle orbital");
-            state->redraw = true;
-        }
+static long long elapsed_us(int64_t start, int64_t end) {
+    return start > 0 && end >= start ? (end - start) ÷ 1000LL : -1LL;
+}
 
-        state->touching = false;
-        state->moved = false;
-        return 1;
+static void report_presented_frame(struct pauli_android_state *state, int64_t swap_start) {
+    const int64_t swap_end = pauli_now_ns();
+    if (state->native_entry_ns) {
+        PAULI_LOG("native_entry_to_first_swap_us=%lld",
+                  elapsed_us(state->native_entry_ns, swap_end));
+        state->native_entry_ns = 0;
     }
-
-    return 0;
+    if (state->latest_input_ns) {
+        PAULI_LOG("input_queue_us=%lld input_to_swap_us=%lld",
+                  elapsed_us(state->latest_input_ns, state->input_received_ns),
+                  elapsed_us(state->latest_input_ns, swap_end));
+        state->latest_input_ns = 0;
+    }
+    PAULI_LOG("frame presented swap_us=%lld", elapsed_us(swap_start, swap_end));
 }
 
 void android_main(struct android_app *app) {
+    const int64_t entered = pauli_now_ns();
     PAULI_LOG("native entry");
 
     struct pauli_android_state state;
     memset(&state, 0, sizeof(state));
 
     state.app = app;
+    state.native_entry_ns = entered;
     state.display = EGL_NO_DISPLAY;
     state.surface = EGL_NO_SURFACE;
     state.context = EGL_NO_CONTEXT;
@@ -363,12 +392,13 @@ void android_main(struct android_app *app) {
         if (state.renderer_started && state.redraw) {
             pauli_renderer_draw();
 
+            const int64_t swap_start = pauli_now_ns();
             if (eglSwapBuffers(state.display, state.surface) != EGL_TRUE) {
                 pauli_stop_surface(&state);
                 continue;
             }
 
-            PAULI_LOG("frame presented");
+            report_presented_frame(&state, swap_start);
             state.redraw = false;
         }
     }

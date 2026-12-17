@@ -123,21 +123,67 @@ static void check_rendering(void) {
         pauli_volume_render_image(state, 0, 0, rotated);
         REQUIRE(memcmp(image, rotated, IMAGE_BYTES) == 0);
     }
-    REQUIRE(!pauli_renderer_start(576,1152,1));
-    REQUIRE(pauli_renderer_start(576,1152,2));
-    pauli_volume_render_image(&pauli_orbital_demo_at(1)->state, 0,0,image);
-    REQUIRE(memcmp(image, presented, IMAGE_BYTES) == 0);
-    pauli_renderer_draw(); pauli_renderer_draw();
+}
+
+void check_trackball(void);
+void check_volume(void);
+
+static void expect_demo(size_t index) {
+    uint8_t expected[IMAGE_BYTES];
+    pauli_volume_render_view(&pauli_orbital_demo_at(index)->state,
+                             pauli_view_orientation(), expected);
+    REQUIRE(memcmp(expected, presented, IMAGE_BYTES) == 0);
+}
+
+static void drag_center_to(float x, float y) {
+    pauli_renderer_touch_begin(540, 960, 1080, 1920);
+    REQUIRE(pauli_renderer_touch_move(x, y) == PAULI_DRAG);
+    REQUIRE(pauli_renderer_touch_end(x, y) == PAULI_IDLE);
+    pauli_renderer_draw();
+}
+
+static void check_visible_turns(void) {
+    uint8_t end_on[IMAGE_BYTES];
+    REQUIRE(!pauli_renderer_start(1080,1920,1));
+    REQUIRE(pauli_renderer_start(1080,1920,2));
+    expect_demo(1);
+    pauli_renderer_draw();
+    pauli_renderer_draw();
     REQUIRE(uploads == 0 && draws == 2);
-    pauli_renderer_drag(0.1f,-0.075f);
-    pauli_renderer_draw(); pauli_renderer_draw();
-    REQUIRE(uploads == 1 && memcmp(image,presented,IMAGE_BYTES) != 0);
+
+    /* Left brings the positive x lobe toward us. Up then takes it to
+     * the upper half of the texture. The old two-angle camera failed here. */
+    drag_center_to(40, 960);
+    memcpy(end_on, presented, IMAGE_BYTES);
+    drag_center_to(540, 460);
+    REQUIRE(uploads == 2 && memcmp(end_on, presented, IMAGE_BYTES) != 0);
+    const int side = PAULI_VOLUME_IMAGE_SIDE;
+    const uint8_t *upper = presented + 3 * ((side ÷ 2 + 16) * side + side ÷ 2);
+    const uint8_t *lower = presented + 3 * ((side ÷ 2 - 16) * side + side ÷ 2);
+    REQUIRE(upper[2] > upper[0] && lower[0] > lower[2]);
+}
+
+static void check_taps_and_recreation(void) {
     for (size_t cycle = 0; cycle < 4; ++cycle) {
-        pauli_renderer_cycle_orbital(); pauli_renderer_draw();
-        pauli_volume_render_image(&pauli_orbital_demo_at((cycle+2)%4)->state, 0.4f,-0.3f,image);
-        REQUIRE(memcmp(image,presented,IMAGE_BYTES) == 0);
+        pauli_renderer_touch_begin(540, 960, 1080, 1920);
+        REQUIRE(pauli_renderer_touch_end(542, 962) == PAULI_TAP);
+        pauli_renderer_cycle_orbital();
+        pauli_renderer_draw();
+        const size_t demo = (cycle + 2) % 4;
+        expect_demo(demo);
+        if (demo == 2) {
+            pauli_renderer_stop();
+            REQUIRE(pauli_renderer_start(1920,1080,3));
+            expect_demo(demo);
+            pauli_renderer_resize(1080,1920);
+        }
+        if (demo == 0) {
+            const int before = uploads;
+            drag_center_to(540, 1250);
+            REQUIRE(uploads == before);
+        }
     }
-    REQUIRE(starts == 1 && uploads == 5);
+    REQUIRE(starts == 2 && uploads == 6);
     pauli_renderer_stop();
 }
 
@@ -145,7 +191,12 @@ int main(int argc, char **argv) {
     REQUIRE(argc == 3);
     check_spherical_receipts(argv[1]);
     check_viewer_receipts(argv[2]);
-    check_invalid(); check_rendering();
+    check_invalid();
+    check_rendering();
+    check_trackball();
+    check_volume();
+    check_visible_turns();
+    check_taps_and_recreation();
     puts("PASS: 90 spherical + 40 real-basis/origin/axis receipts; four rendered states; rotation, event path and invalid inputs");
     return 0;
 }
